@@ -22,6 +22,7 @@ bool setContextLinux(const char * port, const uint32_t baud)
 {
     bool set = false;
     strncpy(context.serialPort, port, SERIAL_PORT_LENGTH);
+    context.serialPort[SERIAL_PORT_LENGTH - 1] = '\0'; //terminate if port is too long
     context.serialBaud = baud;
     context.serialInit = openPortLinux;
     context.serialDeInit = closePortLinux;

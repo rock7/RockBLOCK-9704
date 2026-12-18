@@ -16,7 +16,7 @@ extern "C" {
 #include <unistd.h>
 #endif
 
-#define SERIAL_PORT_LENGTH 50U // Should be more than enough, don't want to use PATH_MAX as it will be wasteful
+#define SERIAL_PORT_LENGTH 256U // Covers long path names, don't want to use PATH_MAX as it will be wasteful
 
 // Callback functions which will link to the serial interface
 typedef bool(*serialInitFunc)();
