@@ -199,4 +199,5 @@ void imtQueueInit(void)
     imtMt.count = 0;
     imtMt.maxLength = IMT_QUEUE_SIZE;
 
+    moQueuedMessages = 0;
 }
