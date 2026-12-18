@@ -710,7 +710,8 @@ bool rbAcknowledgeReceiveHeadAsync(void)
 static bool checkMoQueue(void)
 {
     bool success = false;
-    if(moQueuedMessages > 0) //check if any more messages are queued
+    //Keep trying until a message starts or the queue is empty
+    while(!success && moQueuedMessages > 0 && imtQueueMoGetFirst() != NULL)
     {
         if(sendMoFromQueueAsync()) //send the next message
         {
