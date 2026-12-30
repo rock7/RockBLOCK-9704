@@ -36,18 +36,17 @@ int sendJspr(const char *buffer, size_t length)
 bool receiveJspr(jsprResponse_t * response, const char * expectedTarget)
 {
     bool received = false;
-    int loop;
     char resultCode[JSPR_RESULT_CODE_LENGTH + 1]; // Plus 1 for the NULL
     uint16_t pos = 0;
     int bytesRead;
     bool validResponse = false;
     bool reading = true;
-    bool gotResponse = false;
     char * targetStart = NULL;
     char * targetEnd = NULL;
     uint16_t targetLength = 0;
     size_t resultCodeIndexStart = 0;
     char * jsonStart = NULL;
+    size_t discarded = 0;
 
     if((context.serialRead != NULL) && (response != NULL))
     {
@@ -55,15 +54,17 @@ bool receiveJspr(jsprResponse_t * response, const char * expectedTarget)
         memset(jsprRxBuffer, 0 , RX_BUFFER_SIZE);
         do
         {
+            validResponse = false; //reset to prevent corrupt data being processed during timeout
+            resultCodeIndexStart = 0; //reset as corrupt data could cause the search to start at wrong index value
             while(pos < (RX_BUFFER_SIZE - 1))
             {
                 bytesRead = context.serialRead(&jsprRxBuffer[pos], 1);
-                if (bytesRead <= 0)
+                if(bytesRead <= 0)
                 {
                     reading = false; //make function non-blocking
                     break;
                 }
-                if (jsprRxBuffer[pos] == '\r' && pos > 2)
+                if(jsprRxBuffer[pos] == '\r' && pos > 2)
                 {
                     jsprRxBuffer[pos] = '\0'; // Replace with NULL
                     validResponse = true;
@@ -83,13 +84,13 @@ bool receiveJspr(jsprResponse_t * response, const char * expectedTarget)
 #ifdef DEBUG
             printf("RECEIVED: %s\r\n", jsprRxBuffer);
 #endif
-                if (pos >= JSPR_MIN_RESPONSE)
+                if(pos >= JSPR_MIN_RESPONSE)
                 {
                     // Strip unwanted characters at the start, this can happen with bootInfo message
                     // this seems to be DC1 character at the start
                     while ((response->code < JSPR_RC_NO_ERROR) || (response->code > JSPR_RC_SERIAL_PORT_ERROR))
                     {
-                        if ((RX_BUFFER_SIZE - resultCodeIndexStart) <  JSPR_RESULT_CODE_LENGTH)
+                        if((resultCodeIndexStart + JSPR_RESULT_CODE_LENGTH) > pos) //No valid result code
                         {
                             break;
                         }
@@ -102,13 +103,26 @@ bool receiveJspr(jsprResponse_t * response, const char * expectedTarget)
                         resultCode[JSPR_RESULT_CODE_LENGTH] = '\0';
                         response->code = (uint16_t)atoi(resultCode);
 
-                        if ((response->code < JSPR_RC_NO_ERROR) || (response->code > JSPR_RC_SERIAL_PORT_ERROR))
+                        if((response->code < JSPR_RC_NO_ERROR) || (response->code > JSPR_RC_SERIAL_PORT_ERROR))
                         {
                             resultCodeIndexStart++;
                         }
-                    };
+                    }
 
-                    if (resultCodeIndexStart > 0)
+                    if((resultCodeIndexStart + JSPR_RESULT_CODE_LENGTH) > pos) //No valid result code, drop the line
+                    {
+                        discarded += pos + 1;
+                        if(discarded >= RX_BUFFER_SIZE) //Stop reading if all we're getting is noise/corrupt data
+                        {
+                            reading = false;
+                        }
+                        pos = 0;
+                        memset(jsprRxBuffer, 0, RX_BUFFER_SIZE);
+                        clearResponse(response);
+                        continue;
+                    }
+
+                    if(resultCodeIndexStart > 0)
                     {
                         memmove(jsprRxBuffer, &jsprRxBuffer[resultCodeIndexStart], (pos - resultCodeIndexStart + 1)); //+1 for null terminator
                     }
@@ -127,18 +141,18 @@ bool receiveJspr(jsprResponse_t * response, const char * expectedTarget)
                         response->target[targetLength] = '\0';
                     }
 
-                    if (expectedTarget != NULL)
+                    if(expectedTarget != NULL)
                     {
-                        if (strncmp(response->target, expectedTarget, JSPR_MAX_TARGET_LENGTH) !=0)
+                        if(strncmp(response->target, expectedTarget, JSPR_MAX_TARGET_LENGTH) !=0)
                         {
                             // Pass unsolicited messages to the handler rather than silently dropping them
-                            if ((JSPR_RC_UNSOLICITED_MESSAGE == response->code) && (unsolicitedHandler != NULL))
+                            if((JSPR_RC_UNSOLICITED_MESSAGE == response->code) && (unsolicitedHandler != NULL))
                             {
                                 jsonStart = strchr(targetStart, '{');
-                                if (jsonStart != NULL)
+                                if(jsonStart != NULL)
                                 {
                                     response->jsonSize = strchr(targetStart, '\0') - jsonStart;
-                                    if (response->jsonSize < JSPR_MAX_JSON_LENGTH)
+                                    if(response->jsonSize < JSPR_MAX_JSON_LENGTH)
                                     {
                                         strncpy(response->json, jsonStart, response->jsonSize);
                                         response->json[response->jsonSize] = '\0';
@@ -166,7 +180,6 @@ bool receiveJspr(jsprResponse_t * response, const char * expectedTarget)
                         response->json[response->jsonSize] = '\0';
                     }
                     reading = false;
-                    gotResponse = true;
                     received = true;
                 }
             }
